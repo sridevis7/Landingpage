@@ -1,1 +1,522 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>Certificate Verification | Sris Skill Academy</title>
+  <meta name="description" content="Verify certificates issued by Sris Skill Academy using a unique Certificate ID.">
+
+  <meta name="theme-color" content="#4b246b">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --purple: #4b246b;
+      --deep: #301443;
+      --gold: #c59a48;
+      --cream: #fffaf1;
+      --beige: #f5eee4;
+      --text: #302638;
+      --muted: #766d78;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background:
+        radial-gradient(circle at top right, #eee1f5, transparent 35%),
+        var(--cream);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: rgba(255,250,241,.95);
+      border-bottom: 1px solid #eadfef;
+      padding: 17px 5%;
+    }
+
+    .brand {
+      max-width: 1050px;
+      margin: auto;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-logo {
+      width: 45px;
+      height: 45px;
+      border-radius: 14px;
+      background: var(--purple);
+      color: #f5e8c8;
+      border: 2px solid var(--gold);
+      display: grid;
+      place-items: center;
+      font-family: 'Playfair Display', serif;
+      font-size: 23px;
+      font-weight: bold;
+    }
+
+    .brand-name {
+      font-family: 'Playfair Display', serif;
+      color: var(--deep);
+      font-weight: bold;
+      font-size: 18px;
+    }
+
+    .brand-tagline {
+      color: var(--muted);
+      font-size: 10px;
+      letter-spacing: 1.5px;
+    }
+
+    main {
+      flex: 1;
+      width: min(680px, 91%);
+      margin: 55px auto;
+    }
+
+    .heading {
+      text-align: center;
+      margin-bottom: 30px;
+    }
+
+    .eyebrow {
+      color: var(--gold);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 2px;
+    }
+
+    h1 {
+      font-family: 'Playfair Display', serif;
+      color: var(--deep);
+      font-size: clamp(30px, 5vw, 43px);
+      margin: 10px 0;
+    }
+
+    .heading p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .verify-card {
+      background: white;
+      border: 1px solid #eee4f0;
+      border-radius: 24px;
+      padding: 32px;
+      box-shadow: 0 18px 50px rgba(48,20,67,.09);
+    }
+
+    label {
+      display: block;
+      color: var(--deep);
+      font-weight: 700;
+      font-size: 13px;
+      margin-bottom: 9px;
+    }
+
+    input {
+      width: 100%;
+      padding: 15px;
+      border: 1px solid #d9c9e2;
+      border-radius: 12px;
+      font: inherit;
+      outline: none;
+      font-size: 15px;
+      color: var(--deep);
+      background: #fffdfb;
+    }
+
+    input:focus {
+      border-color: var(--purple);
+      box-shadow: 0 0 0 3px rgba(75,36,107,.1);
+    }
+
+    .verify-button {
+      width: 100%;
+      border: none;
+      background: var(--purple);
+      color: white;
+      border-radius: 12px;
+      padding: 15px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 15px;
+      transition: .2s;
+    }
+
+    .verify-button:hover {
+      background: var(--deep);
+    }
+
+    .verify-button:disabled {
+      opacity: .6;
+      cursor: wait;
+    }
+
+    #result {
+      display: none;
+      margin-top: 25px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid #e8e0eb;
+    }
+
+    .result-heading {
+      padding: 19px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 17px;
+    }
+
+    .valid .result-heading {
+      background: #e8f6ed;
+      color: #176b39;
+    }
+
+    .revoked .result-heading {
+      background: #fff0ed;
+      color: #b52c22;
+    }
+
+    .not-found .result-heading,
+    .error .result-heading {
+      background: #fff5e6;
+      color: #895914;
+    }
+
+    .result-body {
+      padding: 22px;
+    }
+
+    .result-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 15px;
+      padding: 12px 0;
+      border-bottom: 1px solid #f0eaf1;
+      font-size: 13px;
+    }
+
+    .result-row:last-child {
+      border-bottom: none;
+    }
+
+    .result-row span:first-child {
+      color: var(--muted);
+    }
+
+    .result-row strong {
+      text-align: right;
+      color: var(--deep);
+      overflow-wrap: anywhere;
+    }
+
+    .status-symbol {
+      display: block;
+      font-size: 29px;
+      margin-bottom: 5px;
+    }
+
+    .note {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 20px;
+      line-height: 1.7;
+    }
+
+    .back-link {
+      display: block;
+      text-align: center;
+      margin-top: 24px;
+      color: var(--purple);
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    footer {
+      background: var(--deep);
+      color: rgba(255,255,255,.7);
+      text-align: center;
+      padding: 22px;
+      font-size: 12px;
+    }
+
+    footer a {
+      color: #f1d69d;
+      text-decoration: none;
+    }
+
+    @media(max-width: 500px) {
+      main {
+        margin: 35px auto;
+      }
+
+      .verify-card {
+        padding: 22px;
+      }
+
+      .result-row {
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .result-row strong {
+        text-align: left;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <header>
+    <div class="brand">
+      <div class="brand-logo">S</div>
+      <div>
+        <div class="brand-name">Sris Skill Academy</div>
+        <div class="brand-tagline">LEARN • CREATE • GROW</div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="heading">
+      <div class="eyebrow">OFFICIAL CERTIFICATE CHECK</div>
+      <h1>Certificate Verification</h1>
+      <p>Verify a certificate issued by Sris Skill Academy.</p>
+    </div>
+
+    <div class="verify-card">
+
+      <form id="verifyForm">
+        <label for="certificateId">Enter Certificate ID</label>
+
+        <input
+          type="text"
+          id="certificateId"
+          placeholder="Example: SSA-2026-0001"
+          autocomplete="off"
+          required
+        >
+
+        <button type="submit" class="verify-button" id="verifyButton">
+          Verify Certificate →
+        </button>
+      </form>
+
+      <div id="result" aria-live="polite"></div>
+
+      <p class="note">
+        Enter the unique Certificate ID printed on your certificate.
+        You can also access this page by scanning its QR code.
+      </p>
+
+    </div>
+
+    <a class="back-link" href="/">← Back to Sris Skill Academy</a>
+  </main>
+
+  <footer>
+    © <span id="year"></span> Sris Skill Academy. All Rights Reserved.
+    <br>
+    <a href="https://www.instagram.com/sri_skills.academy/" target="_blank" rel="noopener">Connect with us on Instagram</a>
+  </footer>
+
+  <!-- Supabase JavaScript library -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script>
+    // SUPABASE PROJECT CONNECTION
+    const SUPABASE_URL = "https://kihegpuklnlxxpufqeic.supabase.co";
+
+    const SUPABASE_KEY = "sb_publishable_cWytAHxWt-bj0R1nGufwxlA_twisxwV9";
+
+    const db = window.supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_KEY
+    );
+
+    const form = document.getElementById("verifyForm");
+    const input = document.getElementById("certificateId");
+    const button = document.getElementById("verifyButton");
+    const resultBox = document.getElementById("result");
+
+    document.getElementById("year").textContent =
+      new Date().getFullYear();
+
+    function escapeHTML(value) {
+      return String(value ?? "").replace(/[&<>"']/g, function(char) {
+        return {
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#039;"
+        }[char];
+      });
+    }
+
+    function showMessage(type, title, message) {
+      resultBox.className = type;
+      resultBox.style.display = "block";
+
+      resultBox.innerHTML = `
+        <div class="result-heading">
+          <span class="status-symbol">
+            ${type === "valid" ? "✓" : type === "revoked" ? "✕" : "!"}
+          </span>
+          ${escapeHTML(title)}
+        </div>
+        <div class="result-body">
+          <p style="text-align:center;color:#766d78;font-size:14px">
+            ${escapeHTML(message)}
+          </p>
+        </div>
+      `;
+    }
+
+    function showCertificate(certificate) {
+      const isValid = certificate.status === "valid";
+
+      resultBox.className = isValid ? "valid" : "revoked";
+      resultBox.style.display = "block";
+
+      const issueDate = new Date(
+        certificate.issue_date + "T00:00:00"
+      ).toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric"
+      });
+
+      resultBox.innerHTML = `
+        <div class="result-heading">
+          <span class="status-symbol">${isValid ? "✓" : "✕"}</span>
+          ${isValid ? "Certificate Verified" : "Certificate Revoked"}
+        </div>
+
+        <div class="result-body">
+          <div class="result-row">
+            <span>Certificate ID</span>
+            <strong>${escapeHTML(certificate.certificate_id)}</strong>
+          </div>
+
+          <div class="result-row">
+            <span>Student Name</span>
+            <strong>${escapeHTML(certificate.student_name)}</strong>
+          </div>
+
+          <div class="result-row">
+            <span>Course Name</span>
+            <strong>${escapeHTML(certificate.course_name)}</strong>
+          </div>
+
+          <div class="result-row">
+            <span>Academy</span>
+            <strong>${escapeHTML(certificate.academy_name)}</strong>
+          </div>
+
+          <div class="result-row">
+            <span>Issue Date</span>
+            <strong>${escapeHTML(issueDate)}</strong>
+          </div>
+
+          <div class="result-row">
+            <span>Current Status</span>
+            <strong>${isValid ? "VALID" : "REVOKED"}</strong>
+          </div>
+        </div>
+      `;
+    }
+
+    async function verifyCertificate(certificateId) {
+      const cleanId = certificateId.trim().toUpperCase();
+
+      if (!cleanId) {
+        showMessage("not-found", "Enter Certificate ID", "Please enter the ID printed on your certificate.");
+        return;
+      }
+
+      button.disabled = true;
+      button.textContent = "Checking Certificate...";
+      resultBox.style.display = "none";
+
+      try {
+        const { data, error } = await db.rpc(
+          "verify_certificate",
+          {
+            p_certificate_id: cleanId
+          }
+        );
+
+        if (error) {
+          console.error("Verification error:", error);
+          showMessage(
+            "error",
+            "Verification Temporarily Unavailable",
+            "We could not check the certificate right now. Please try again later."
+          );
+          return;
+        }
+
+        const certificate = Array.isArray(data) ? data[0] : data;
+
+        if (!certificate) {
+          showMessage(
+            "not-found",
+            "Certificate Not Found",
+            "No certificate record matches this ID. Please check the ID and try again."
+          );
+          return;
+        }
+
+        showCertificate(certificate);
+
+      } catch (error) {
+        console.error(error);
+        showMessage(
+          "error",
+          "Something Went Wrong",
+          "Please check your internet connection and try again."
+        );
+      } finally {
+        button.disabled = false;
+        button.textContent = "Verify Certificate →";
+      }
+    }
+
+    form.addEventListener("submit", function(event) {
+      event.preventDefault();
+      verifyCertificate(input.value);
+    });
+
+    // Automatically verify when opened through a QR code.
+    const params = new URLSearchParams(window.location.search);
+    const qrId = params.get("id");
+
+    if (qrId) {
+      input.value = qrId;
+      verifyCertificate(qrId);
+    }
+  </script>
+
+</body>
+</html>
+
