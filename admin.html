@@ -7,6 +7,7 @@
   <title>Sris Skill Academy | Certificate Admin</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     :root{--purple:#4d286d;--purple2:#70469a;--gold:#c69b42;--beige:#f6f0e6;--ink:#30283a;--muted:#756d7c;--line:#e8dfed;--white:#fff;--green:#19734a;--red:#a93636}
     *{box-sizing:border-box}body{margin:0;background:#faf8fc;color:var(--ink);font-family:Inter,system-ui,-apple-system,Segoe UI,Arial,sans-serif}
@@ -24,7 +25,7 @@
     table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
     .tablewrap{overflow:auto}.pill{display:inline-block;padding:5px 9px;border-radius:30px;font-size:12px;font-weight:700}.valid{background:#e8f6ed;color:var(--green)}.revoked{background:#ffeded;color:var(--red)}
     .small{font-size:12px;color:var(--muted)}.actions{display:flex;gap:7px;flex-wrap:wrap}.actions button{padding:7px 10px;font-size:12px}
-    #qrModal{position:fixed;inset:0;background:#21172dcc;display:grid;place-items:center;padding:18px;z-index:5}.modal{background:white;border-radius:16px;padding:24px;max-width:390px;width:100%;text-align:center}.qrbox{display:flex;justify-content:center;align-items:center;margin:18px auto;padding:18px;background:#fff;border:1px solid #eee;border-radius:10px;width:max-content;max-width:100%;min-height:256px}.qrbox canvas,.qrbox img{display:block;max-width:100%;height:auto!important;image-rendering:pixelated}.modal a{color:var(--purple);word-break:break-all}
+    #qrModal{position:fixed;inset:0;background:#21172dcc;display:grid;place-items:center;padding:18px;z-index:5}.modal{background:white;border-radius:16px;padding:24px;max-width:390px;width:100%;text-align:center}.qrbox{display:flex;justify-content:center;margin:18px auto}.modal a{color:var(--purple);word-break:break-all}
     footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
     @media(max-width:760px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.top{align-items:flex-start}.wrap{margin:18px auto}.panel{padding:17px}h1{font-size:22px}}
   </style>
@@ -80,7 +81,7 @@
         <p>New records use this format:</p>
         <div class="notice info"><strong>SSA-YYYY-XXXX</strong><br><span class="small">Example: SSA-2026-0042</span></div>
         <p>Each record is saved in Supabase. Public visitors will only receive the fields returned by the certificate verification function.</p>
-        <p class="small">Each QR code opens the public verification page for that certificate. Scan the downloaded image to test it before issuing real certificates.</p>
+        <p class="small">The QR action will use the verification URL configured below. The verification page is the next build step.</p>
         <label for="verifyBase">Verification page base URL</label>
         <input id="verifyBase" type="url" value="https://sriskillsacademy.vercel.app/verify/">
         <p class="small">Keep this URL stable after issuing certificates, otherwise previously printed QR codes may stop working.</p>
@@ -129,6 +130,8 @@
   const loginPanel = $("loginPanel"), dashboard = $("dashboard");
   const today = new Date();
   $("issueDate").value = new Date(today.getTime() - today.getTimezoneOffset()*60000).toISOString().slice(0,10);
+
+  let currentQrId = null;
 
   function message(target, text, type="info") {
     target.textContent = text;
@@ -201,6 +204,7 @@
         <td><span class="pill ${status}">${status.toUpperCase()}</span></td>
         <td><div class="actions">
           <button class="secondary" data-action="qr" data-id="${safeId}">QR code</button>
+          <button class="primary" data-action="pdf" data-id="${safeId}">Download PDF</button>
           <button class="${status === "valid" ? "danger" : "secondary"}" data-action="toggle" data-id="${safeId}" data-status="${status}">${status === "valid" ? "Revoke" : "Restore"}</button>
         </div></td>
       </tr>`;
@@ -265,6 +269,7 @@
     if (!btn) return;
     const id = btn.dataset.id;
     if (btn.dataset.action === "qr") return openQr(id);
+    if (btn.dataset.action === "pdf") return createCertificatePdf(id, btn);
     if (btn.dataset.action === "toggle") {
       const next = btn.dataset.status === "valid" ? "revoked" : "valid";
       const verb = next === "revoked" ? "revoke" : "restore";
@@ -276,98 +281,145 @@
     }
   });
 
-  function verificationUrl(id) {
-    let base = $("verifyBase").value.trim();
-    if (!base) throw new Error("Enter the verification page URL first.");
-    if (!base.endsWith("/")) base += "/";
-    return base + "?id=" + encodeURIComponent(id);
-  }
-  function openQr(id) {
-    let url;
-    try { url = verificationUrl(id); }
-    catch(e) { return message($("mainMessage"), e.message, "err"); }
-    if (typeof QRCode === "undefined") {
-      return message($("mainMessage"), "QR generator did not load. Refresh the page and try again.", "err");
-    }
+  $("refreshBtn").addEventListener("click", loadCertificates);
 
-    const qrBox = $("qrCode");
-    qrBox.innerHTML = "";
-    // Explicit standard colours: dark modules on a light background.
-    new QRCode(qrBox, {
-      text: url,
-      width: 280,
-      height: 280,
-      colorDark: "#000000",
+  /* ------------------------------------------------------------------
+     ACADEMY / MSME IDENTITY MARKS
+     Paste your own base64 data URLs here (e.g. "data:image/png;base64,....").
+     Leave as "" to skip drawing the image on the PDF.
+  ------------------------------------------------------------------ */
+  const SRIS_ACADEMY_LOGO = "";
+  const MSME_LOGO = "";
+
+  /* ---------------------------- QR CODE ---------------------------- */
+
+  function verifyUrl(id) {
+    const raw = ($("verifyBase").value || "").trim();
+    const base = raw.endsWith("/") ? raw : raw + "/";
+    return base + encodeURIComponent(id);
+  }
+
+  function qrDataUrl(text, size = 256) {
+    const holder = document.createElement("div");
+    new QRCode(holder, {
+      text,
+      width: size,
+      height: size,
+      colorDark: "#30283a",
       colorLight: "#ffffff",
       correctLevel: QRCode.CorrectLevel.M
     });
-
-    $("qrFor").textContent = id;
-    $("qrLink").href = url;
-    $("qrLink").textContent = url;
-    $("qrModal").classList.remove("hidden");
-
-    $("downloadQr").onclick = () => {
-      const sourceCanvas = qrBox.querySelector("canvas");
-      const sourceImage = qrBox.querySelector("img");
-      const exportSize = 1024;
-      const quietZone = 96;
-      const qrSize = exportSize - quietZone * 2;
-      const output = document.createElement("canvas");
-      output.width = exportSize;
-      output.height = exportSize;
-      const ctx = output.getContext("2d", { alpha: false });
-      if (!ctx) return message($("mainMessage"), "Could not prepare the QR image. Please try again.", "err");
-
-      // Always create an opaque white canvas and add a generous quiet zone.
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, exportSize, exportSize);
-      ctx.imageSmoothingEnabled = false;
-
-      if (sourceCanvas) {
-        ctx.drawImage(sourceCanvas, quietZone, quietZone, qrSize, qrSize);
-      } else if (sourceImage && sourceImage.complete) {
-        ctx.drawImage(sourceImage, quietZone, quietZone, qrSize, qrSize);
-      } else {
-        return message($("mainMessage"), "QR image is not ready yet. Please wait a moment and click Download QR again.", "err");
-      }
-
-      // Normalize every pixel to pure black or white to avoid transparency/colour issues.
-      const pixels = ctx.getImageData(0, 0, exportSize, exportSize);
-      for (let i = 0; i < pixels.data.length; i += 4) {
-        const luminance = 0.299 * pixels.data[i] + 0.587 * pixels.data[i + 1] + 0.114 * pixels.data[i + 2];
-        const value = luminance < 128 ? 0 : 255;
-        pixels.data[i] = value;
-        pixels.data[i + 1] = value;
-        pixels.data[i + 2] = value;
-        pixels.data[i + 3] = 255;
-      }
-      ctx.putImageData(pixels, 0, 0);
-
-      output.toBlob(blob => {
-        if (!blob) return message($("mainMessage"), "QR download failed. Please try again.", "err");
-        const objectUrl = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = objectUrl;
-        a.download = id + "-QR.png";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-      }, "image/png");
-    };
+    const canvas = holder.querySelector("canvas");
+    if (canvas) return canvas.toDataURL("image/png");
+    const img = holder.querySelector("img");
+    return img ? img.src : null;
   }
-  $("closeQr").addEventListener("click", () => $("qrModal").classList.add("hidden"));
-  $("qrModal").addEventListener("click", e => { if (e.target === $("qrModal")) $("qrModal").classList.add("hidden"); });
-  $("refreshBtn").addEventListener("click", loadCertificates);
 
-  db.auth.getSession().then(async ({data}) => {
-    if (data.session) {
-      try { await showDashboard(data.session.user); }
-      catch(e) { message($("loginMessage"), e.message, "err"); }
-    }
+  function openQr(id) {
+    const url = verifyUrl(id);
+    currentQrId = id;
+    $("qrFor").textContent = "Certificate " + id;
+    $("qrLink").textContent = url;
+    $("qrLink").href = url;
+    $("qrCode").innerHTML = "";
+    new QRCode($("qrCode"), {
+      text: url,
+      width: 220,
+      height: 220,
+      colorDark: "#30283a",
+      colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.M
+    });
+    $("qrModal").classList.remove("hidden");
+  }
+
+  function closeQr() {
+    $("qrModal").classList.add("hidden");
+    $("qrCode").innerHTML = "";
+    currentQrId = null;
+  }
+
+  $("closeQr").addEventListener("click", closeQr);
+
+  $("qrModal").addEventListener("click", event => {
+    if (event.target === $("qrModal")) closeQr();
   });
-})();
-</script>
-</body>
-</html>
+
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !$("qrModal").classList.contains("hidden")) closeQr();
+  });
+
+  $("downloadQr").addEventListener("click", () => {
+    const canvas = $("qrCode").querySelector("canvas");
+    if (!canvas) return;
+    const link = document.createElement("a");
+    link.href = canvas.toDataURL("image/png");
+    link.download = `QR-${currentQrId || "certificate"}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  });
+
+  /* -------------------------- PDF EXPORT --------------------------- */
+
+  async function createCertificatePdf(id, btn) {
+    const originalLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Preparing…";
+    try {
+      const { data, error } = await db.from("certificates")
+        .select("certificate_id,student_name,course_name,issue_date,status")
+        .eq("certificate_id", id)
+        .single();
+      if (error) throw error;
+      if (data.status !== "valid") throw new Error("This certificate has been revoked.");
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+      const W = 297, H = 210;
+
+      // Background
+      doc.setFillColor(246, 240, 230);
+      doc.rect(0, 0, W, H, "F");
+
+      // Borders
+      doc.setDrawColor(77, 40, 109);
+      doc.setLineWidth(1.8);
+      doc.rect(10, 10, W - 20, H - 20);
+      doc.setDrawColor(198, 155, 66);
+      doc.setLineWidth(0.5);
+      doc.rect(14, 14, W - 28, H - 28);
+
+      // Logos
+      if (SRIS_ACADEMY_LOGO) {
+        try { doc.addImage(SRIS_ACADEMY_LOGO, "PNG", W / 2 - 16, 20, 32, 32); } catch (e) {}
+      }
+      if (MSME_LOGO) {
+        try { doc.addImage(MSME_LOGO, "PNG", W - 52, 20, 32, 32); } catch (e) {}
+      }
+
+      // Academy heading
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(26);
+      doc.setTextColor(77, 40, 109);
+      doc.text("Sris Skill Academy", W / 2, 68, { align: "center" });
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(12);
+      doc.setTextColor(117, 109, 124);
+      doc.text("CERTIFICATE OF COMPLETION", W / 2, 78, { align: "center" });
+
+      doc.setDrawColor(198, 155, 66);
+      doc.setLineWidth(0.8);
+      doc.line(W / 2 - 30, 83, W / 2 + 30, 83);
+
+      // Body
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(11);
+      doc.setTextColor(48, 40, 58);
+      doc.text("This is to certify that", W / 2, 96, { align: "center" });
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(30);
+      doc.setTextColor(77, 40, 109);
+      doc.text(String(da
