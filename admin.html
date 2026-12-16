@@ -24,7 +24,7 @@
     table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
     .tablewrap{overflow:auto}.pill{display:inline-block;padding:5px 9px;border-radius:30px;font-size:12px;font-weight:700}.valid{background:#e8f6ed;color:var(--green)}.revoked{background:#ffeded;color:var(--red)}
     .small{font-size:12px;color:var(--muted)}.actions{display:flex;gap:7px;flex-wrap:wrap}.actions button{padding:7px 10px;font-size:12px}
-    #qrModal{position:fixed;inset:0;background:#21172dcc;display:grid;place-items:center;padding:18px;z-index:5}.modal{background:white;border-radius:16px;padding:24px;max-width:390px;width:100%;text-align:center}.qrbox{display:flex;justify-content:center;margin:18px auto}.modal a{color:var(--purple);word-break:break-all}
+    #qrModal{position:fixed;inset:0;background:#21172dcc;display:grid;place-items:center;padding:18px;z-index:5}.modal{background:white;border-radius:16px;padding:24px;max-width:390px;width:100%;text-align:center}.qrbox{display:flex;justify-content:center;align-items:center;margin:18px auto;padding:18px;background:#fff;border:1px solid #eee;border-radius:10px;width:max-content;max-width:100%;min-height:256px}.qrbox canvas,.qrbox img{display:block;max-width:100%;height:auto!important;image-rendering:pixelated}.modal a{color:var(--purple);word-break:break-all}
     footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
     @media(max-width:760px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.top{align-items:flex-start}.wrap{margin:18px auto}.panel{padding:17px}h1{font-size:22px}}
   </style>
@@ -80,7 +80,7 @@
         <p>New records use this format:</p>
         <div class="notice info"><strong>SSA-YYYY-XXXX</strong><br><span class="small">Example: SSA-2026-0042</span></div>
         <p>Each record is saved in Supabase. Public visitors will only receive the fields returned by the certificate verification function.</p>
-        <p class="small">The QR action will use the verification URL configured below. The verification page is the next build step.</p>
+        <p class="small">Each QR code opens the public verification page for that certificate. Scan the downloaded image to test it before issuing real certificates.</p>
         <label for="verifyBase">Verification page base URL</label>
         <input id="verifyBase" type="url" value="https://sriskillsacademy.vercel.app/verify/">
         <p class="small">Keep this URL stable after issuing certificates, otherwise previously printed QR codes may stop working.</p>
@@ -286,19 +286,75 @@
     let url;
     try { url = verificationUrl(id); }
     catch(e) { return message($("mainMessage"), e.message, "err"); }
-    $("qrCode").innerHTML = "";
-    new QRCode($("qrCode"), {text:url, width:220, height:220, correctLevel:QRCode.CorrectLevel.H});
+    if (typeof QRCode === "undefined") {
+      return message($("mainMessage"), "QR generator did not load. Refresh the page and try again.", "err");
+    }
+
+    const qrBox = $("qrCode");
+    qrBox.innerHTML = "";
+    // Explicit standard colours: dark modules on a light background.
+    new QRCode(qrBox, {
+      text: url,
+      width: 280,
+      height: 280,
+      colorDark: "#000000",
+      colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.M
+    });
+
     $("qrFor").textContent = id;
     $("qrLink").href = url;
     $("qrLink").textContent = url;
     $("qrModal").classList.remove("hidden");
+
     $("downloadQr").onclick = () => {
-      const canvas = $("qrCode").querySelector("canvas");
-      const img = $("qrCode").querySelector("img");
-      const dataUrl = canvas ? canvas.toDataURL("image/png") : (img ? img.src : null);
-      if (!dataUrl) return;
-      const a = document.createElement("a");
-      a.href = dataUrl; a.download = id + "-QR.png"; a.click();
+      const sourceCanvas = qrBox.querySelector("canvas");
+      const sourceImage = qrBox.querySelector("img");
+      const exportSize = 1024;
+      const quietZone = 96;
+      const qrSize = exportSize - quietZone * 2;
+      const output = document.createElement("canvas");
+      output.width = exportSize;
+      output.height = exportSize;
+      const ctx = output.getContext("2d", { alpha: false });
+      if (!ctx) return message($("mainMessage"), "Could not prepare the QR image. Please try again.", "err");
+
+      // Always create an opaque white canvas and add a generous quiet zone.
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, exportSize, exportSize);
+      ctx.imageSmoothingEnabled = false;
+
+      if (sourceCanvas) {
+        ctx.drawImage(sourceCanvas, quietZone, quietZone, qrSize, qrSize);
+      } else if (sourceImage && sourceImage.complete) {
+        ctx.drawImage(sourceImage, quietZone, quietZone, qrSize, qrSize);
+      } else {
+        return message($("mainMessage"), "QR image is not ready yet. Please wait a moment and click Download QR again.", "err");
+      }
+
+      // Normalize every pixel to pure black or white to avoid transparency/colour issues.
+      const pixels = ctx.getImageData(0, 0, exportSize, exportSize);
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        const luminance = 0.299 * pixels.data[i] + 0.587 * pixels.data[i + 1] + 0.114 * pixels.data[i + 2];
+        const value = luminance < 128 ? 0 : 255;
+        pixels.data[i] = value;
+        pixels.data[i + 1] = value;
+        pixels.data[i + 2] = value;
+        pixels.data[i + 3] = 255;
+      }
+      ctx.putImageData(pixels, 0, 0);
+
+      output.toBlob(blob => {
+        if (!blob) return message($("mainMessage"), "QR download failed. Please try again.", "err");
+        const objectUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = objectUrl;
+        a.download = id + "-QR.png";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      }, "image/png");
     };
   }
   $("closeQr").addEventListener("click", () => $("qrModal").classList.add("hidden"));
