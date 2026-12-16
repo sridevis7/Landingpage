@@ -131,8 +131,6 @@
   const today = new Date();
   $("issueDate").value = new Date(today.getTime() - today.getTimezoneOffset()*60000).toISOString().slice(0,10);
 
-  let currentQrId = null;
-
   function message(target, text, type="info") {
     target.textContent = text;
     target.className = "notice " + type;
@@ -281,145 +279,85 @@
     }
   });
 
-  $("refreshBtn").addEventListener("click", loadCertificates);
+  // Embedded academy and MSME identity marks supplied by the academy.
+  const SRIS_ACADEMY_LOGO_URL = "assets/academy-logo.png";
+  const MSME_LOGO_URL = "assets/msme-logo.png";
 
-  /* ------------------------------------------------------------------
-     ACADEMY / MSME IDENTITY MARKS
-     Paste your own base64 data URLs here (e.g. "data:image/png;base64,....").
-     Leave as "" to skip drawing the image on the PDF.
-  ------------------------------------------------------------------ */
-  const SRIS_ACADEMY_LOGO = "";
-  const MSME_LOGO = "";
-
-  /* ---------------------------- QR CODE ---------------------------- */
-
-  function verifyUrl(id) {
-    const raw = ($("verifyBase").value || "").trim();
-    const base = raw.endsWith("/") ? raw : raw + "/";
-    return base + encodeURIComponent(id);
-  }
-
-  function qrDataUrl(text, size = 256) {
-    const holder = document.createElement("div");
-    new QRCode(holder, {
-      text,
-      width: size,
-      height: size,
-      colorDark: "#30283a",
-      colorLight: "#ffffff",
-      correctLevel: QRCode.CorrectLevel.M
+  // Load the academy logo images from the assets folder and convert them for jsPDF.
+  function imageUrlToDataUrl(url) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          canvas.getContext("2d").drawImage(image, 0, 0);
+          resolve(canvas.toDataURL("image/png"));
+        } catch (error) { reject(error); }
+      };
+      image.onerror = () => reject(new Error("Could not load logo image: " + url));
+      image.src = url;
     });
-    const canvas = holder.querySelector("canvas");
-    if (canvas) return canvas.toDataURL("image/png");
-    const img = holder.querySelector("img");
-    return img ? img.src : null;
   }
 
-  function openQr(id) {
-    const url = verifyUrl(id);
-    currentQrId = id;
-    $("qrFor").textContent = "Certificate " + id;
-    $("qrLink").textContent = url;
-    $("qrLink").href = url;
-    $("qrCode").innerHTML = "";
-    new QRCode($("qrCode"), {
-      text: url,
-      width: 220,
-      height: 220,
-      colorDark: "#30283a",
-      colorLight: "#ffffff",
-      correctLevel: QRCode.CorrectLevel.M
-    });
-    $("qrModal").classList.remove("hidden");
-  }
-
-  function closeQr() {
-    $("qrModal").classList.add("hidden");
-    $("qrCode").innerHTML = "";
-    currentQrId = null;
-  }
-
-  $("closeQr").addEventListener("click", closeQr);
-
-  $("qrModal").addEventListener("click", event => {
-    if (event.target === $("qrModal")) closeQr();
-  });
-
-  document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !$("qrModal").classList.contains("hidden")) closeQr();
-  });
-
-  $("downloadQr").addEventListener("click", () => {
-    const canvas = $("qrCode").querySelector("canvas");
-    if (!canvas) return;
-    const link = document.createElement("a");
-    link.href = canvas.toDataURL("image/png");
-    link.download = `QR-${currentQrId || "certificate"}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  });
-
-  /* -------------------------- PDF EXPORT --------------------------- */
-
-  async function createCertificatePdf(id, btn) {
-    const originalLabel = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = "Preparing…";
+  async function createCertificatePdf(id, button) {
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = "Preparing PDF...";
     try {
-      const { data, error } = await db.from("certificates")
-        .select("certificate_id,student_name,course_name,issue_date,status")
-        .eq("certificate_id", id)
-        .single();
+      const { data: cert, error } = await db.from("certificates")
+        .select("certificate_id,student_name,course_name,academy_name,issue_date,status")
+        .eq("certificate_id", id).single();
       if (error) throw error;
-      if (data.status !== "valid") throw new Error("This certificate has been revoked.");
+      if (!cert) throw new Error("Certificate record was not found.");
+      if (cert.status !== "valid") throw new Error("This certificate is revoked. Restore it before generating a certificate PDF.");
+      if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("PDF library did not load. Refresh the page and try again.");
+
+      const url = verificationUrl(cert.certificate_id);
+      const qrHolder = document.createElement("div");
+      qrHolder.style.cssText = "position:fixed;left:-10000px;top:0;background:#fff;padding:12px;width:260px;height:260px;";
+      document.body.appendChild(qrHolder);
+      new QRCode(qrHolder, { text: url, width: 236, height: 236, colorDark: "#17121d", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.H });
+      const qrCanvas = qrHolder.querySelector("canvas");
+      const qrImage = qrHolder.querySelector("img");
+      let qrData = qrCanvas ? qrCanvas.toDataURL("image/png") : (qrImage ? qrImage.src : "");
+      if (!qrData) { document.body.removeChild(qrHolder); throw new Error("Could not create the QR image. Please try again."); }
+
+      const [academyLogoData, msmeLogoData] = await Promise.all([
+        imageUrlToDataUrl(SRIS_ACADEMY_LOGO_URL),
+        imageUrlToDataUrl(MSME_LOGO_URL)
+      ]);
 
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
       const W = 297, H = 210;
+      const purple = [76, 39, 103], gold = [190, 148, 61], beige = [250, 247, 240], ink = [48, 39, 57], muted = [105, 94, 111];
 
-      // Background
-      doc.setFillColor(246, 240, 230);
-      doc.rect(0, 0, W, H, "F");
+      // Warm ivory background and restrained double-line luxury border.
+      doc.setFillColor(...beige); doc.rect(0, 0, W, H, "F");
+      doc.setDrawColor(...purple); doc.setLineWidth(1.35); doc.rect(7, 7, W-14, H-14);
+      doc.setDrawColor(...gold); doc.setLineWidth(0.45); doc.rect(10, 10, W-20, H-20);
+      doc.setDrawColor(...gold); doc.setLineWidth(0.45);
+      [[15,15],[W-15,15],[15,H-15],[W-15,H-15]].forEach(([x,y])=>{doc.circle(x,y,1.5,"S");doc.circle(x,y,3,"S");});
 
-      // Borders
-      doc.setDrawColor(77, 40, 109);
-      doc.setLineWidth(1.8);
-      doc.rect(10, 10, W - 20, H - 20);
-      doc.setDrawColor(198, 155, 66);
-      doc.setLineWidth(0.5);
-      doc.rect(14, 14, W - 28, H - 28);
+      // Academy logo centered at the top; MSME mark is secondary and small.
+      doc.setFillColor(255,255,255); doc.roundedRect(107, 12, 83, 36, 2, 2, "F");
+      doc.addImage(academyLogoData, "PNG", 110, 13, 77, 33.5);
+      doc.setFillColor(255,255,255); doc.roundedRect(243, 14, 40, 21, 1.5, 1.5, "F");
+      doc.addImage(msmeLogoData, "PNG", 244.5, 16, 37, 16.8);
 
-      // Logos
-      if (SRIS_ACADEMY_LOGO) {
-        try { doc.addImage(SRIS_ACADEMY_LOGO, "PNG", W / 2 - 16, 20, 32, 32); } catch (e) {}
-      }
-      if (MSME_LOGO) {
-        try { doc.addImage(MSME_LOGO, "PNG", W - 52, 20, 32, 32); } catch (e) {}
-      }
+      doc.setTextColor(...purple); doc.setFont("times", "bold"); doc.setFontSize(25);
+      doc.text("DIPLOMA CERTIFICATE", W/2, 55, {align:"center"});
+      doc.setDrawColor(...gold); doc.setLineWidth(0.65); doc.line(91, 61, 206, 61);
+      doc.setTextColor(...muted); doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
+      doc.text("This certificate is proudly presented to", W/2, 73, {align:"center"});
 
-      // Academy heading
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(26);
-      doc.setTextColor(77, 40, 109);
-      doc.text("Sris Skill Academy", W / 2, 68, { align: "center" });
-
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(12);
-      doc.setTextColor(117, 109, 124);
-      doc.text("CERTIFICATE OF COMPLETION", W / 2, 78, { align: "center" });
-
-      doc.setDrawColor(198, 155, 66);
-      doc.setLineWidth(0.8);
-      doc.line(W / 2 - 30, 83, W / 2 + 30, 83);
-
-      // Body
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(11);
-      doc.setTextColor(48, 40, 58);
-      doc.text("This is to certify that", W / 2, 96, { align: "center" });
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(30);
-      doc.setTextColor(77, 40, 109);
-      doc.text(String(da
+      const student = String(cert.student_name || "Student");
+      doc.setTextColor(...purple); doc.setFont("times", "bolditalic");
+      const studentFont = student.length > 34 ? 21 : 26;
+      doc.setFontSize(studentFont);
+      const studentLines = doc.splitTextToSize(student, 188);
+      doc.text(studentLines, W/2, 89, {align:"center"});
+      const nameBottom = 89 + (studentLines.length-1)*9;
+      doc.setDrawColor(...gold); doc.setLineWidth(0.65); doc.line(72, nameBottom+5, 225, nameBottom
